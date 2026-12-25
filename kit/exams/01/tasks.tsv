@@ -1,0 +1,23 @@
+1	15	node1,node2	Package repositories
+2	15	node1	Install, update and remove packages
+3	10	node1	Flatpak application
+4	15	node1	Groups and users
+5	10	node1	Password rules
+6	15	node1	Administrator rights (sudo)
+7	10	node1	Shared directory
+8	10	node1	Find and copy files
+9	15	node1	Search text and make an archive
+10	15	node1	Shell script
+11	15	node1	Scheduled backup (systemd timer)
+12	10	node1	Scheduled report (cron)
+13	10	node1	Time zone and time server
+14	15	node1	Logical volume
+15	10	node1	Swap space
+16	15	node1	Automatic network mount
+17	20	node1	Web site on port 8085
+18	15	node1	Network addresses and names
+19	10	node1	Runaway program
+20	10	node1	SSH key login
+21	15	node2	Lost root password
+22	15	node2	Grow a file system
+23	10	node2	Tuning profile and persistent journal

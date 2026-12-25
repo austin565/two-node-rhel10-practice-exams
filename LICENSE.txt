@@ -1,0 +1,85 @@
+TwoNode Labs: Two-Node Practice Exams for the RHCSA (RHEL 10 objectives)
+Licence
+
+Copyright (c) 2026 TwoNode Labs. All rights reserved.
+
+This is a plain-language licence. It covers everything in this folder: the
+task sheets, the worked solutions, the graders, the setup scripts, the
+practice packages and the documentation ("the product").
+
+
+1. What you may do
+
+   You may install and use the product on any number of computers and
+   virtual machines that you use yourself, for your own study, for as long
+   as you like. You may make backup copies for yourself. You may change the
+   files for your own use.
+
+
+2. What you may not do
+
+   You may not sell, rent, publish, upload or pass on the product or parts
+   of it, changed or unchanged. This includes the task sheets, the worked
+   solutions and the graders. You may not offer it as part of a course, a
+   book, a web site or another product.
+
+   One licence is for one person. A team, a school or a company needs one
+   licence for every learner; write to TwoNode Labs at
+   justphofun@hotmail.com for a group price.
+
+
+3. The free edition
+
+   If your copy is the free edition (it contains practice exam 01 only),
+   you may pass on the complete, unchanged archive, free of charge, with
+   this file in it. Everything else in section 2 applies to the free
+   edition as well.
+
+
+4. What is not part of the product
+
+   The product does not contain an operating system. The setup downloads
+   AlmaLinux or Rocky Linux and their packages from their own publishers,
+   under their own licences. VirtualBox and Vagrant are separate programs
+   with their own licences.
+
+   The small practice packages in kit/repo, kit/files and kit/flatpak were
+   made for this product and contain no third-party software.
+
+
+5. For practice machines only
+
+   The product makes two virtual machines deliberately easy to get into: a
+   known root password, a published SSH key, repositories and services
+   without protection. It erases the spare disks of those machines again
+   and again. Use it only inside virtual machines that you created for it,
+   on a private network of your own computer. Never install it on a machine
+   that holds anything you want to keep, and never on a machine that can be
+   reached from the internet.
+
+
+6. No warranty
+
+   The product is provided "as is", without warranty of any kind. The
+   seller does not promise that it is free of mistakes, that it matches the
+   certification exam, or that using it leads to passing any exam. To the
+   extent the law allows, the seller is not liable for any damage or loss
+   that comes from using the product, and in no case for more than the
+   price you paid for it.
+
+   If you find a check or a solution that is wrong, report it to
+   TwoNode Labs at justphofun@hotmail.com. Confirmed mistakes are corrected in the
+   next version, which buyers receive at no extra cost.
+
+
+7. Trademarks and independence
+
+   Red Hat, Red Hat Enterprise Linux, and RHCSA are trademarks of Red Hat, LLC, registered in the United States and other countries.
+   Linux is the registered trademark of Linus Torvalds. AlmaLinux and Rocky
+   Linux are trademarks of their respective owners.
+
+   TwoNode Labs has no affiliation with Red Hat, LLC. The Red Hat, Red Hat Enterprise Linux, and RHCSA trademarks are used for identification purposes only and are not intended to indicate affiliation with or approval by Red Hat.
+
+   This is not official Red Hat training. It contains no real exam
+   content: every task was written for this product from the exam
+   objectives that Red Hat publishes.

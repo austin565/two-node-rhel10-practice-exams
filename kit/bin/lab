@@ -1,0 +1,246 @@
+#!/usr/bin/env bash
+# The lab kit's command line. Run "lab help".
+set -uo pipefail
+LAB_ROOT=$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)
+# shellcheck source=../lib/common.sh
+. "$LAB_ROOT/lib/common.sh"
+
+usage() {
+  cat <<EOF
+lab - practice exam helper (kit $LAB_VERSION)
+
+  lab list             the exams in this kit
+  lab start NN         prepare both nodes for exam NN (run on node1, from clean snapshots)
+  lab tasks            show the task sheet of the running exam
+  lab grade            check your work on both nodes and print the score
+  lab status           what this node is, which exam is running, which disks are yours to use
+  lab reboot           restart node2 and then this node (do this before the final 'lab grade')
+  lab doctor           test the connections the lab depends on
+  lab repos restore    put the original package repository files back (if you are stuck)
+
+Reference solutions are in $LAB_ROOT/exams/NN/solutions.md - read them after your attempt.
+EOF
+}
+
+norm_exam() {
+  [[ ${1:-} =~ ^[0-9]+$ ]] || die "give the exam number, for example: lab start 01"
+  printf '%02d' "$((10#$1))"
+}
+
+elapsed() {
+  local st now s
+  st=$(cat "$LAB_STATE/started_at" 2>/dev/null) || { echo "unknown"; return; }
+  now=$(date +%s); s=$(( now - st ))
+  printf '%d h %02d min' $(( s / 3600 )) $(( s % 3600 / 60 ))
+}
+
+is_rebooted() {   # has this node been restarted since the exam was prepared?
+  local st boot
+  st=$(cat "$LAB_STATE/started_at" 2>/dev/null) || return 1
+  boot=$(( $(date +%s) - $(cut -d. -f1 /proc/uptime) ))
+  (( boot > st ))
+}
+
+cmd_list() {
+  local e cur
+  cur=$(current_exam)
+  for e in $(exam_ids); do
+    printf '  %s  %s%s\n' "$e" "$(exam_title "$e")" "$([[ $e == "$cur" ]] && echo '   <- running')"
+  done
+}
+
+cmd_status() {
+  local role i d
+  role=$(lab_role)
+  [[ -n $role ]] || die "this machine has not been set up yet (see the README: install.sh)"
+  note "node        : $role ($(my_ip)), kit $LAB_VERSION"
+  if [[ -n $(current_exam) ]]; then
+    note "exam        : $(current_exam) - $(exam_title "$(current_exam)") (started $(elapsed) ago; $(is_rebooted && echo 'restarted since' || echo 'not restarted since'))"
+  else
+    note "exam        : none started"
+  fi
+  note "lab network : interface $(lab_if), connection profile 'labnet'"
+  i=0
+  while read -r d; do
+    i=$(( i + 1 ))
+    note "exam disk $i : $(readlink -f "$d") ($(lsblk -dno SIZE "$(readlink -f "$d")" 2>/dev/null | tr -d ' '))"
+  done <"$LAB_ETC/disks"
+  if [[ $EUID -eq 0 ]]; then
+    note "other node  : $(other_role) ($(other_ip)) $(other_reachable && echo reachable || echo 'NOT reachable with the kit key')"
+  fi
+}
+
+cmd_start() {
+  need_root "start"
+  local exam force=${2:-}
+  exam=$(norm_exam "${1:-}")
+  [[ -d $(exam_dir "$exam") ]] || die "there is no exam $exam in this kit (see: lab list)"
+  [[ $(lab_role) == node1 ]] || die "start exams from node1"
+  if [[ -f $LAB_STATE/exam && $force != --force ]]; then
+    die "exam $(current_exam) was already prepared on this node. Restore the 'clean' snapshots of both nodes first, then run 'lab start $exam' again. (To prepare on top of the current state anyway: lab start $exam --force)"
+  fi
+  other_reachable || die "cannot reach node2 ($NODE2_IP) with the kit key. Is node2 running, and are both nodes on the same private network? Try: lab doctor"
+  if [[ $force != --force ]] && on_other "test -f $LAB_STATE/exam"; then
+    die "node2 already has an exam prepared. Restore its 'clean' snapshot first."
+  fi
+  note "Copying the kit to node2 ..."
+  tar -C "$LAB_ROOT" -cf - . | on_other "mkdir -p $LAB_ROOT && tar -C $LAB_ROOT --no-same-owner -xf - && restorecon -R $LAB_ROOT >/dev/null 2>&1; true" \
+    || die "could not copy the kit to node2"
+  note "Preparing node2 ..."
+  on_other "$LAB_ROOT/bin/lab _setup $exam" || die "preparing node2 failed (details: /var/log/labkit-setup.log on node2)"
+  note "Preparing node1 ..."
+  "$LAB_ROOT/bin/lab" _setup "$exam" || die "preparing node1 failed (details: /var/log/labkit-setup.log)"
+  cat <<EOF
+
+Exam $exam is ready: $(exam_title "$exam")
+
+  Task sheet : lab tasks          (file: $(exam_dir "$exam")/tasks.md)
+  Time       : give yourself 3 hours and do not open the solutions until you are done
+  Grading    : lab reboot, wait for both nodes, then: lab grade
+EOF
+}
+
+cmd__setup() {    # internal: prepare this node for an exam
+  need_root "_setup"
+  local exam=$1 role file rc=0
+  role=$(lab_role); file="$(exam_dir "$exam")/setup-$role.sh"
+  install -d "$LAB_STATE"
+  rm -rf "$LAB_STATE/vars"
+  echo "$exam" >"$LAB_STATE/exam"
+  if [[ $role == node2 ]]; then
+    www_sync
+    find "$LAB_WWW/pub" -mindepth 1 -delete 2>/dev/null || true
+  fi
+  if [[ -f $file ]]; then
+    bash "$LAB_ROOT/lib/run-setup.sh" "$file" >/var/log/labkit-setup.log 2>&1 || rc=$?
+    if (( rc != 0 )); then
+      tail -n 20 /var/log/labkit-setup.log >&2
+      return 1
+    fi
+  fi
+  date +%s >"$LAB_STATE/started_at"
+}
+
+cmd_tasks() {
+  local exam
+  if [[ -n ${1:-} ]]; then exam=$(norm_exam "$1"); else exam=$(current_exam); fi
+  [[ -n $exam ]] || die "no exam is running; name one: lab tasks 01"
+  [[ -f $(exam_dir "$exam")/tasks.md ]] || die "there is no exam $exam"
+  if [[ -t 1 ]]; then less -F "$(exam_dir "$exam")/tasks.md"; else cat "$(exam_dir "$exam")/tasks.md"; fi
+}
+
+cmd__grade() {    # internal: print this node's raw results
+  need_root "_grade"
+  [[ $(current_exam) == "$1" ]] || exit 3
+  . "$LAB_ROOT/lib/checks.sh"
+  . "$LAB_ROOT/lib/grade.sh"
+  grade_local "$1"
+}
+
+cmd_grade() {
+  need_root "grade"
+  local exam res me other missing=() info=() out rb
+  exam=$(current_exam)
+  [[ -n $exam ]] || die "no exam has been prepared on this node (run 'lab start NN' on node1)"
+  me=$(lab_role); other=$(other_role)
+  . "$LAB_ROOT/lib/checks.sh"
+  . "$LAB_ROOT/lib/grade.sh"
+  res=$(mktemp /tmp/labres.XXXXXX)
+  note "Checking $me ..."
+  grade_local "$exam" | sed "s/^/$me\t/" >"$res"
+  info+=("Exam $exam - $(exam_title "$exam")")
+  info+=("Graded $(date '+%F %H:%M'), $(elapsed) after the exam was prepared.")
+  is_rebooted && rb="restarted since the start" || rb="NOT restarted since the start"
+  info+=("$me: $rb.")
+  if [[ ${1:-} == --local ]]; then
+    missing+=("$other")
+  else
+    note "Checking $other ..."
+    if other_reachable && on_other "$LAB_ROOT/bin/lab _grade $exam" 2>/dev/null | sed "s/^/$other\t/" >>"$res"; then
+      on_other "$LAB_ROOT/bin/lab _rebooted" >/dev/null 2>&1 && rb="restarted since the start" || rb="NOT restarted since the start"
+      info+=("$other: $rb.")
+    else
+      missing+=("$other")
+    fi
+  fi
+  if printf '%s\n' "${info[@]}" | grep -q 'NOT restarted'; then
+    info+=("The real exam is graded after a restart. For a result you can trust: lab reboot, then lab grade.")
+  fi
+  out="/root/lab-result-exam$exam-$(date +%Y%m%d-%H%M%S).txt"
+  local args=("$(exam_dir "$exam")" "$res") m i
+  for m in "${missing[@]:-}"; do [[ -n $m ]] && args+=(--missing "$m"); done
+  for i in "${info[@]}"; do args+=(--info "$i"); done
+  python3 "$LAB_ROOT/lib/report.py" "${args[@]}" | tee "$out"
+  rm -f "$res"
+  note ""
+  note "(saved as $out)"
+}
+
+cmd_reboot() {
+  need_root "reboot"
+  local before now i
+  if [[ $(lab_role) == node1 ]] && other_reachable; then
+    note "Restarting node2 first (node1 gets packages, time and files from it) ..."
+    before=$(on_other "cat /proc/sys/kernel/random/boot_id" 2>/dev/null)
+    on_other "nohup sh -c 'sleep 1; systemctl reboot' >/dev/null 2>&1 &" || true
+    now=""
+    for i in $(seq 1 72); do
+      sleep 5
+      now=$(on_other "cat /proc/sys/kernel/random/boot_id" 2>/dev/null) || now=""
+      [[ -n $now && $now != "$before" ]] && break
+      now=""
+    done
+    if [[ -n $now ]]; then note "node2 is back."; sleep 10
+    else note "node2 did not come back within 6 minutes - look at its console. Restarting this node anyway."; fi
+  fi
+  note "Restarting this node ..."
+  systemctl reboot
+}
+
+cmd_doctor() {
+  need_root "doctor"
+  local bad=0
+  chk() { if "${@:2}" >/dev/null 2>&1; then note "  ok    $1"; else note "  FAIL  $1"; bad=1; fi; }
+  chk "lab interface $(lab_if) is up with $(my_ip)" bash -c "ip -o -4 addr show dev $(lab_if) | grep -q '$(my_ip)/'"
+  chk "the other node answers ping ($(other_ip))" ping -c 2 -W 2 "$(other_ip)"
+  chk "the other node accepts the kit key (root over SSH)" other_reachable
+  if [[ $(lab_role) == node1 ]]; then
+    chk "node2 serves the kit's package repository" curl -fsS --max-time 10 -o /dev/null "http://$NODE2_IP/repo/extras/repodata/repomd.xml"
+    chk "node2 passes the distribution repositories through (needs internet on node2)" curl -fsS --max-time 20 -o /dev/null "http://$NODE2_IP/repo/baseos/repodata/repomd.xml"
+    chk "node2 serves the Flatpak repository" curl -fsS --max-time 10 -o /dev/null "http://$NODE2_IP/flatpak/repo/config"
+  else
+    chk "this node can reach the internet (needed to pass packages through to node1)" curl -fsS --max-time 20 -o /dev/null "http://127.0.0.1/repo/baseos/repodata/repomd.xml"
+  fi
+  chk "SELinux is enforcing or the running exam changed it on purpose" bash -c "[[ \$(getenforce) == Enforcing || -f $LAB_STATE/exam ]]"
+  (( bad == 0 )) && note "Everything the lab depends on is working." || note "See the README section 'When something does not work'."
+  return $bad
+}
+
+cmd_repos() {
+  need_root "repos"
+  [[ ${1:-} == restore ]] || die "usage: lab repos restore"
+  [[ -d $LAB_STATE/repos.orig ]] || die "nothing to restore: the original repository files were not moved away on this node"
+  cp -a "$LAB_STATE/repos.orig/." /etc/yum.repos.d/
+  restorecon -R /etc/yum.repos.d >/dev/null 2>&1
+  note "The distribution's repository files are back in /etc/yum.repos.d (the repositories task will still be graded on what you configure yourself)."
+}
+
+cmd=${1:-help}
+[[ $# -gt 0 ]] && shift
+case $cmd in
+  bootstrap) . "$LAB_ROOT/lib/bootstrap.sh"; bootstrap_main "$@" ;;
+  list)      cmd_list ;;
+  status)    cmd_status ;;
+  start)     cmd_start "$@" ;;
+  tasks)     cmd_tasks "$@" ;;
+  grade)     cmd_grade "$@" ;;
+  reboot)    cmd_reboot ;;
+  doctor)    cmd_doctor ;;
+  repos)     cmd_repos "$@" ;;
+  _setup)    cmd__setup "$@" ;;
+  _grade)    cmd__grade "$@" ;;
+  _rebooted) is_rebooted ;;
+  version)   echo "$LAB_VERSION" ;;
+  help|-h|--help) usage ;;
+  *) usage; exit 2 ;;
+esac
