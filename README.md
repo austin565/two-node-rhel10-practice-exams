@@ -2,7 +2,8 @@
 
 > **Free edition.** This archive contains practice exam 01, complete: all 23 tasks,
 > the grader and the worked solutions. Wherever this text speaks of six exams, the
-> other five (02 to 06) are the ones in the full set.
+> other five (02 to 06) are in the full set (** one-time**, 14-day refund):
+> [Get all 6 exams on Gumroad](https://twonodelabs.gumroad.com/l/rhel10-practice-exams).
 
 Six timed, hands-on practice exams that grade themselves. You work on two
 real virtual machines: no multiple choice, no simulator. When you are done,
